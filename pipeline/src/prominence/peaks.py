@@ -88,15 +88,19 @@ def name_peaks(
     cities: list[City],
     *,
     nearby_km: float = 30.0,
+    reach_km: float = 40.0,
+    core_km: float = 12.0,
 ) -> PeakNames:
     """Name peaks after the cities standing on their mountains.
 
     Each city belongs to the peak whose territory it stands in, and by
     extension to every ancestor of that peak. Peaks then claim names in
-    descending order of prominence: each takes the most populous city on its
-    mountain that no more prominent peak has already claimed. So a summit is
+    descending order of prominence. Each takes, from the unclaimed cities on its
+    mountain within ``reach_km`` of the summit, the one with the most people
+    after discounting for distance (by half at ``core_km``). So a summit is
     named for the metropolis rather than for the district its cell happens to
-    sit in, while its shoulders pick up the districts.
+    sit in, but the highest peak of a continent, whose mountain is the whole
+    continent, is not named for a bigger city a thousand kilometres away.
 
     A peak left without a city borrows the name of the nearest city within
     ``nearby_km`` of its summit, flagged as such.
@@ -114,35 +118,52 @@ def name_peaks(
     owner = np.full(len(cities), NO_PEAK, np.int32)
     owner[inside] = tree.cell_peak[rows[inside], cols[inside]]
 
-    # Cities on each peak's mountain, most populous first.
-    candidates: dict[int, list[int]] = {}
-    for i in np.argsort([-c.population for c in cities], kind="stable"):
-        p = owner[i]
-        while p != NO_PEAK:
-            candidates.setdefault(int(p), []).append(int(i))
-            p = tree.parent[p]
-
     name = np.full(n, "", dtype=object)
     country = np.full(n, "", dtype=object)
     contains = np.zeros(n, dtype=bool)
     claimed = np.zeros(len(cities), dtype=bool)
+    city_xyz = _unit_vectors(lats, lons)
+    summit_lons, summit_lats = xy(transform, tree.peak_row, tree.peak_col)
+    summit_xyz = _unit_vectors(np.asarray(summit_lats), np.asarray(summit_lons))
+    populations = np.array([c.population for c in cities], dtype=np.float64)
+    near = cKDTree(city_xyz).query_ball_point(summit_xyz, _chord(reach_km)) if cities else []
     for p in np.argsort(-tree.prominence, kind="stable"):
-        for i in candidates.get(int(p), ()):
-            if not claimed[i]:
-                claimed[i] = True
-                name[p], country[p], contains[p] = cities[i].name, cities[i].country, True
-                break
+        on_mountain = _descendants_or_self(tree.parent, owner, near[p], int(p)) if cities else []
+        free = [i for i in on_mountain if not claimed[i]]
+        if free:
+            km = EARTH_RADIUS_KM * np.linalg.norm(city_xyz[free] - summit_xyz[p], axis=1)
+            i = free[int(np.argmax((populations[free] + 1) / (1 + (km / core_km) ** 2)))]
+            claimed[i] = True
+            name[p], country[p], contains[p] = cities[i].name, cities[i].country, True
 
     unnamed = np.flatnonzero(~contains)
     if len(unnamed) and len(cities):
         peak_lons, peak_lats = xy(transform, tree.peak_row[unnamed], tree.peak_col[unnamed])
-        index = cKDTree(_unit_vectors(lats, lons))
-        chord = 2 * np.sin(nearby_km / EARTH_RADIUS_KM / 2)
+        index = cKDTree(city_xyz)
         dist, j = index.query(_unit_vectors(np.asarray(peak_lats), np.asarray(peak_lons)))
         for p, d, city_ix in zip(unnamed, dist, j, strict=True):
-            if d <= chord:
+            if d <= _chord(nearby_km):
                 name[p], country[p] = cities[city_ix].name, cities[city_ix].country
     return PeakNames(name.astype(str), country.astype(str), contains)
+
+
+def _chord(km: float) -> float:
+    """Straight-line distance on the unit sphere for a distance along the ground."""
+    return float(2 * np.sin(km / EARTH_RADIUS_KM / 2))
+
+
+def _descendants_or_self(
+    parent: NDArray[np.int32], owner: NDArray[np.int32], candidates: list[int], peak: int
+) -> list[int]:
+    """The candidate cities whose owner is ``peak`` or lies below it in the tree."""
+    out = []
+    for i in candidates:
+        p = int(owner[i])
+        while p > peak:  # a parent always has a smaller id than its children
+            p = int(parent[p])
+        if p == peak:
+            out.append(i)
+    return out
 
 
 def _unit_vectors(lats: NDArray, lons: NDArray) -> NDArray[np.float64]:

@@ -14,12 +14,23 @@ def _ridge():
     return build_divide_tree(h), transform
 
 
+def _town(name, cell, population):
+    """A city in the middle of one cell of the fine ridge."""
+    return City(name, "AA", 0.025, (cell + 0.5) * 0.05, population)
+
+
+def _fine_ridge():
+    # The same ridge with cells about 5.6 km wide, the scale of a metropolis.
+    h = np.array([[9, 8, 4, 7, 6]], dtype=np.float32)
+    return build_divide_tree(h), from_origin(0, 0.05, 0.05, 0.05)
+
+
 def test_peaks_named_by_most_populous_contained_city():
-    tree, transform = _ridge()
+    tree, transform = _fine_ridge()
     cities = [
-        City("Bigtown", "AA", 0.5, 0.5, 1_000_000),
-        City("Suburb", "AA", 0.5, 1.5, 50_000),
-        City("Smallville", "AA", 0.5, 4.5, 20_000),
+        _town("Bigtown", 0, 1_000_000),
+        _town("Suburb", 1, 50_000),
+        _town("Smallville", 4, 20_000),
         City("Offgrid", "ZZ", 50, 50, 5),
     ]
     names = name_peaks(tree, transform, cities)
@@ -30,15 +41,18 @@ def test_peaks_named_by_most_populous_contained_city():
 def test_summit_claims_the_metropolis_before_its_shoulder():
     # The metropolis stands on the shoulder's territory, but the summit is more
     # prominent and claims it first; the shoulder falls back to the district.
-    h = np.array([[9, 8, 4, 7, 6]], dtype=np.float32)
-    transform = from_origin(0, 1, 1, 1)
-    tree = build_divide_tree(h)
-    cities = [
-        City("Metropolis", "AA", 0.5, 3.5, 5_000_000),  # on the 7-peak's summit cell
-        City("District", "AA", 0.5, 4.5, 100_000),
-    ]
+    tree, transform = _fine_ridge()
+    cities = [_town("Metropolis", 3, 5_000_000), _town("District", 4, 100_000)]
     names = name_peaks(tree, transform, cities)
     assert names.name.tolist() == ["Metropolis", "District"]
+
+
+def test_summit_ignores_a_bigger_city_far_away_on_its_mountain():
+    # Everything on the ridge is on the 9-peak's mountain, 333 km long.
+    tree, transform = _ridge()
+    cities = [City("Here", "AA", 0.5, 0.5, 1_000_000), City("Far", "AA", 0.5, 3.5, 5_000_000)]
+    names = name_peaks(tree, transform, cities)
+    assert names.name.tolist() == ["Here", "Far"]
 
 
 def test_lonely_peak_borrows_nearby_name():
