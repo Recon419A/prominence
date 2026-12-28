@@ -8,6 +8,8 @@ const DATA = document.documentElement.dataset.atlas ?? "data";
 const SEA_MAX = 30_000;
 const URBAN_CLUSTER = 300;
 const URBAN_CENTRE = 1500;
+/** From far out, cities are ranked by the people living above this density. */
+const DENSE = 5000;
 const HOME = { lon: 60, lat: 24, distance: 2.5, pitch: 0, bearing: 0 };
 
 const $ = (id) => document.getElementById(id);
@@ -236,7 +238,9 @@ function tellPicked() {
     $("answer").append(...safe(verdict()));
   }
   for (const b of $("stories").children) {
-    b.setAttribute("aria-pressed", String(b.dataset.id === state.story?.id));
+    const on = b.dataset.id === state.story?.id;
+    b.setAttribute("aria-pressed", String(on));
+    if (on) b.scrollIntoView({ block: "nearest", inline: "center", behavior: calm.matches ? "auto" : "smooth" });
   }
   ticks();
 }
@@ -434,15 +438,22 @@ function placeLabels() {
 
 let orderKey = "";
 let orderCache = [];
-/** Peaks worth a label, best first: how far each stands clear of its pass or the sea. */
+/**
+ * Peaks worth a label, best first. Close up, that is how far each stands clear of
+ * its pass or the sea. From far out it is how many people live on it, because the
+ * tallest spikes are often a whole district that the census put in a few cells.
+ */
 function shownOrder() {
-  const key = `${Math.round(Math.log(state.sea) * 20)}|${state.picked}|${camera.distance < 0.6 ? "near" : "far"}`;
+  const far = camera.distance >= 0.6;
+  const key = `${Math.round(Math.log(state.sea) * 20)}|${state.picked}|${far}`;
   if (key !== orderKey) {
     orderKey = key;
     const score = new Map();
     for (let p = 0; p < tree.count; p++) {
       const s = tree.clearance(p, state.sea);
-      if (s > 0) score.set(p, s);
+      if (s <= 0) continue;
+      const dense = Math.max(DENSE, state.sea, tree.colHeight[p] * 1.02);
+      score.set(p, far ? tree.people(p, dense) + s * 1e-6 : s);
     }
     orderCache = [...score.keys()].filter((p) => !state.picked.includes(p)).sort((a, b) => score.get(b) - score.get(a));
     orderCache.unshift(...state.picked);

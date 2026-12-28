@@ -111,7 +111,7 @@ void main() {
   vec3 land = base * (0.34 + 1.05 * sun + 0.28 * fill);
   land += vec3(1.0, 0.9, 0.74) * pow(t, 6.0) * 0.42;
   // From orbit the relief is too fine to shade, so the cities glow instead.
-  land = mix(land, base * 1.1 + vec3(1.0, 0.86, 0.68) * pow(t, 2.6) * 1.9, uFar * 0.8);
+  land = mix(land, base * 1.25 + vec3(1.0, 0.80, 0.54) * pow(t, 2.5) * 3.0, uFar * 0.85);
   // A few contour lines, one for each half decade of density.
   float steps = (v - 2.0) / 253.0 * uLogMax / 1.1513;
   float line = 1.0 - smoothstep(0.0, 1.3, abs(fract(steps + 0.5) - 0.5) / max(fwidth(steps), 1e-5));
@@ -375,7 +375,9 @@ export class Terrain {
   project(lon, lat, radius, view) {
     const { up } = frame(lon * RAD, lat * RAD);
     // Above the horizon plane, with some slack for the height of the summit.
-    if (dot(up, view.eye) < 1 - (radius - 1) * 1.2) return null;
+    // From orbit, names at the very edge would float in space.
+    const edge = view.radius > 2 ? 1.6 : 1 - (radius - 1) * 1.2;
+    if (dot(up, view.eye) < edge) return null;
     const p = up.map((u, i) => u * radius - view.eye[i]);
     const w = dot(view.rows[3], p);
     if (w <= 0) return null;
