@@ -399,7 +399,9 @@ function placeLabels() {
     if (next.length >= limit) break;
     const chosen = state.picked.includes(p);
     if (!chosen && !tree.contained[p]) continue;
-    const top = terrain.surface(Math.max(tree.height[p], state.sea), camera);
+    // The coarse world grid flattens summits, so from orbit names sit lower.
+    const drawn = tree.height[p] * (camera.distance > 1.2 ? 0.15 : 1);
+    const top = terrain.surface(Math.max(drawn, state.sea), camera);
     const at = terrain.project(tree.lon[p], tree.lat[p], top, view);
     if (!at) continue;
     const [x, y] = [at[0] * w, at[1] * h];
