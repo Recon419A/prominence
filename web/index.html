@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Prominence</title>
+    <meta name="claude:search" content="An interactive 3D globe where population density is terrain and cities are lit mountains. Pick a question or two cities, raise a red-edged sea, and watch one landmass split into separate cities. Black, silver and red; a population density map, megacity explorer and topographic prominence demo.">
+    <meta name="description" content="Population density as terrain. Raise the sea and see where one city ends and the next begins.">
+    <meta name="color-scheme" content="dark">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <canvas id="map" aria-label="Globe with population density drawn as mountains. Drag to move, scroll or pinch to zoom, hold right button or two fingers to tilt."></canvas>
+    <div id="labels" aria-hidden="true"></div>
+
+    <header>
+      <button id="home" type="button">Prominence</button>
+      <h1 id="question">Where does one city end and the next begin?</h1>
+      <p id="answer">Read population as terrain: one person per square kilometre is one metre of altitude. Raise the sea, and the cities become islands.</p>
+      <ul id="islands"></ul>
+    </header>
+
+    <div id="gauge">
+      <output id="level" for="sea"></output>
+      <div id="sea" role="slider" tabindex="0" aria-label="Sea level, people per square kilometre" aria-orientation="vertical">
+        <div id="track"><div id="fill"></div></div>
+        <div id="ticks"></div>
+        <div id="thumb"></div>
+      </div>
+      <span id="count"></span>
+    </div>
+
+    <nav aria-label="Questions and search">
+      <form id="search" role="search" autocomplete="off">
+        <input id="city" type="search" placeholder="Find a city" aria-label="Find a city" aria-controls="hits">
+        <ul id="hits" hidden></ul>
+      </form>
+      <div id="stories"></div>
+    </nav>
+
+    <button id="about-open" type="button" aria-haspopup="dialog">How it works</button>
+    <dialog id="about" aria-labelledby="about-title">
+      <h2 id="about-title">How it works</h2>
+      <p>Mountaineers settle whether a summit is its own mountain or a shoulder of a bigger one by its <b>prominence</b>: how far you must descend before you can climb anything higher. The low point of that walk is the key col. The same rule works on people.</p>
+      <p><b>Height</b> is population density averaged over about 3 km, from the European Commission’s GHS-POP grid for 2025. The map draws the square root of it, so that the passes between cities stay visible next to the cities.</p>
+      <p><b>One city or two?</b> Two summits share a landmass until the sea covers the pass between them. That density is the answer, and it needs no city limits. It is computed once for every peak on Earth, by a single sweep from the highest cell to the lowest.</p>
+      <p><b>The two marks</b> on the gauge are the density cut-offs in the UN and EU’s <a href="https://human-settlement.emergency.copernicus.eu/degurba.php">Degree of Urbanisation</a>: 300 people per km² for an urban cluster and 1,500 for an urban centre. Their full definitions also set a minimum population, and use the grid without averaging.</p>
+      <p><b>What to doubt.</b> GHS-POP spreads census counts over built-up land seen by satellite. Where the census is coarse, some summits are artefacts. Peaks take the name of the largest place on them. Populations are rounded.</p>
+      <p class="credit">Population: GHS-POP R2023A, European Commission JRC, CC BY 4.0. Names: GeoNames, CC BY 4.0. Coastlines: Natural Earth. <a href="https://github.com/Recon419A/prominence">Source on GitHub</a>.</p>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+    <p id="status" role="status">Loading the planet</p>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

@@ -7,17 +7,14 @@ from typing import Annotated
 
 import typer
 
-from prominence import density, peaks, sources, tiles
+from prominence import density, peaks, sources, web
 
 app = typer.Typer(help="Build the population-as-terrain dataset.", no_args_is_help=True)
 
 DataDir = Annotated[Path, typer.Option(help="Root of raw and derived data.")]
 Epoch = Annotated[int, typer.Option(help="GHS-POP epoch year.")]
 
-ATTRIBUTION = (
-    "Population: GHS-POP R2023A, European Commission JRC (CC BY 4.0). "
-    "Place names: GeoNames (CC BY 4.0)."
-)
+BASEMAP = Path(__file__).parents[2] / "basemap"
 
 
 def _paths(data_dir: Path, epoch: int) -> dict[str, Path]:
@@ -28,7 +25,7 @@ def _paths(data_dir: Path, epoch: int) -> dict[str, Path]:
         "density": data_dir / "derived" / f"density_{epoch}_30ss.tif",
         "tree": data_dir / "derived" / f"tree_{epoch}.npz",
         "peaks": data_dir / "derived" / f"peaks_{epoch}.json",
-        "tiles": data_dir / "derived" / f"density_{epoch}.pmtiles",
+        "web": data_dir / "derived" / "web",
     }
 
 
@@ -87,30 +84,36 @@ def export(
     typer.echo(f"{n} peaks with prominence >= {min_prominence} -> {p['peaks']}")
 
 
-@app.command("tiles")
-def tiles_cmd(
+@app.command("web")
+def web_cmd(
     data_dir: DataDir = Path("data"),
     epoch: Epoch = 2025,
-    max_zoom: Annotated[int, typer.Option(help="Deepest zoom to render.")] = 8,
-    workers: Annotated[int | None, typer.Option(help="Render processes.")] = None,
+    min_prominence: MinProminence = 2000.0,
 ) -> None:
-    """Render Terrain-RGB tiles of density into a PMTiles archive."""
+    """Write the rasters and peaks that the web map loads."""
     p = _paths(data_dir, epoch)
-    n = tiles.render_pmtiles(
+    tree, names, transform, floor = peaks.load_tree(p["tree"])
+    done = web.export_web(
         p["density"],
-        p["tiles"],
-        max_zoom=max_zoom,
-        native_zoom=7,
-        workers=workers,
-        attribution=ATTRIBUTION,
+        p["count"],
+        tree,
+        names,
+        transform,
+        BASEMAP / "ne_10m_land.geojson.gz",
+        BASEMAP / "ne_50m_lakes.geojson.gz",
+        p["web"],
+        epoch=epoch,
+        floor=floor,
+        min_prominence=min_prominence,
     )
-    typer.echo(f"{n} tiles -> {p['tiles']}")
+    megabytes = done["bytes"] / 1e6
+    typer.echo(f"{done['peaks']} peaks, {done['regions']} regions, {megabytes:.1f} MB")
 
 
 @app.command()
 def build(data_dir: DataDir = Path("data"), epoch: Epoch = 2025) -> None:
-    """Run every step: fetch, density, peaks, tiles."""
+    """Run every step: fetch, density, peaks, web."""
     fetch(data_dir, epoch)
     density_cmd(data_dir, epoch)
     peaks_cmd(data_dir, epoch)
-    tiles_cmd(data_dir, epoch)
+    web_cmd(data_dir, epoch)

@@ -35,3 +35,4 @@ web/public/data
 
 # Playwright MCP output
 .playwright-mcp/
+web/data
