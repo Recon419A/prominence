@@ -39,7 +39,7 @@ const state = {
   join: null,
   pulse: 0,
   spinning: !calm.matches,
-  look: "night",
+  look: "blueprint",
   brief: false,
   callout: null,
   route: null,
@@ -483,22 +483,27 @@ function shownOrder() {
 const EARTH_KM = 6371;
 
 function setLook(name) {
-  state.look = name === "blueprint" ? "blueprint" : "night";
+  state.look = name === "night" ? "night" : "blueprint";
   const on = state.look === "blueprint";
   document.body.classList.toggle("blueprint", on);
   terrain.blueprint = on;
   for (const b of $("looks").children) b.setAttribute("aria-pressed", String(b.dataset.look === state.look));
+  wake();
+}
+
+/** Only a look someone chose is remembered, so the default can change. */
+function chooseLook(name) {
+  setLook(name);
   try {
-    localStorage.setItem("prominence-look", state.look);
+    localStorage.setItem("prominence-chosen-look", state.look);
   } catch {
     // Without storage the choice lasts for this visit.
   }
-  wake();
 }
 
 function savedLook() {
   try {
-    return localStorage.getItem("prominence-look");
+    return localStorage.getItem("prominence-chosen-look");
   } catch {
     return null;
   }
@@ -1110,7 +1115,7 @@ async function start() {
   bindGauge();
   bindSearch();
   $("hud").append(Object.assign(document.createElement("p"), { id: "view" }));
-  for (const b of $("looks").children) b.addEventListener("click", () => setLook(b.dataset.look));
+  for (const b of $("looks").children) b.addEventListener("click", () => chooseLook(b.dataset.look));
   $("hud").insertAdjacentHTML("afterbegin", '<svg id="route"><path class="halo"/><path class="line"/><path class="core"/><circle r="6"/></svg>');
   $("enhance").addEventListener("click", enhance);
   $("brief").addEventListener("click", brief);
