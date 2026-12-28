@@ -109,7 +109,7 @@ void main() {
 
   vec3 base = ramp(t);
   vec3 land = base * (0.34 + 1.05 * sun + 0.28 * fill);
-  land += vec3(1.0, 0.93, 0.8) * pow(t, 5.0) * 0.75;
+  land += vec3(1.0, 0.9, 0.74) * pow(t, 6.0) * 0.42;
   // From orbit the relief is too fine to shade, so the cities glow instead.
   land = mix(land, base * 1.1 + vec3(1.0, 0.86, 0.68) * pow(t, 2.6) * 1.9, uFar * 0.8);
   // A few contour lines, one for each half decade of density.
@@ -117,11 +117,13 @@ void main() {
   float line = 1.0 - smoothstep(0.0, 1.3, abs(fract(steps + 0.5) - 0.5) / max(fwidth(steps), 1e-5));
   land += line * step(0.8, steps) * 0.07 * (1.0 - smoothstep(0.2, 0.7, fwidth(steps)));
 
-  float lit = (0.42 + 1.1 * sun + 0.3 * fill);
-  vec3 one = mix(RED * vec3(0.55, 0.4, 0.45), RED, smoothstep(0.25, 0.6, t));
-  one = mix(one, vec3(1.0, 0.86, 0.74), smoothstep(0.66, 0.92, t)) * lit;
-  vec3 two = mix(ICE * vec3(0.3, 0.42, 0.55), ICE, smoothstep(0.25, 0.62, t));
-  two = mix(two, vec3(0.93, 0.97, 1.0), smoothstep(0.66, 0.92, t)) * lit;
+  float lit = 0.3 + 1.35 * sun + 0.22 * fill;
+  vec3 one = mix(vec3(0.30, 0.012, 0.010), vec3(0.86, 0.055, 0.025), smoothstep(0.3, 0.68, t));
+  one = mix(one, vec3(1.0, 0.42, 0.24), smoothstep(0.62, 0.78, t));
+  one = mix(one, vec3(1.0, 0.93, 0.84), smoothstep(0.75, 0.92, t)) * lit;
+  vec3 two = mix(vec3(0.02, 0.07, 0.17), vec3(0.10, 0.33, 0.66), smoothstep(0.3, 0.68, t));
+  two = mix(two, vec3(0.42, 0.72, 1.0), smoothstep(0.62, 0.78, t));
+  two = mix(two, vec3(0.94, 0.98, 1.0), smoothstep(0.75, 0.92, t)) * lit;
   land = mix(land, one, m.r * 0.94);
   land = mix(land, two, m.g * 0.94);
   land *= 1.0 + uPulse * max(m.r, m.g) * 0.7;

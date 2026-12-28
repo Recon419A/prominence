@@ -28,38 +28,55 @@ topographic measures applies for free:
   density and two blobs below it. Whether "BosWash" is a megalopolis is
   exactly a question about that number.
 
-The app lets you set sea level, draw contours, filter peaks by prominence, and
-ask the divide tree how any two places relate.
+The map asks one question of it: pick two cities, raise the sea, and see when
+they stop being one.
 
 ## Layout
 
 ```
-pipeline/   Python: fetch GHS-POP, build the density pyramid, compute the
-            divide tree, export peaks and terrain tiles.
-web/        Next.js + MapLibre: the interactive map.
+pipeline/   Python: fetch GHS-POP, compute the divide tree, write rasters and
+            peaks for the browser.
+web/        The map: plain ES modules and WebGL 2. No build step, no
+            dependencies.
 data/       Raw downloads and derived outputs (not committed).
 ```
 
 ## Build it
 
-The pipeline needs [uv](https://docs.astral.sh/uv/); the web app needs Node 24.
+The pipeline needs [uv](https://docs.astral.sh/uv/), about 1 GB of downloads and
+about 16 GB of memory.
 
 ```bash
-uv run --project pipeline prominence build   # ~1 GB download, ~10 minutes
-cd web && npm install && ln -s ../../data/derived public/data && npm run dev
+uv run --project pipeline prominence build
+ln -s ../data/derived/web web/data
+python3 -m http.server -d web
 ```
 
 `prominence build` runs four steps that can also be run separately:
 
-| step      | does                                                                 | writes                     |
-| --------- | -------------------------------------------------------------------- | -------------------------- |
-| `fetch`   | downloads GHS-POP and GeoNames                                       | `data/raw/`                |
-| `density` | people per cell → people per km² over a 3×3 (~3 km) box, with overviews | `density_<epoch>_30ss.tif` |
-| `peaks`   | divide tree, names, `.npz` of every peak with prominence ≥ 100       | `tree_<epoch>.npz`, `peaks_<epoch>.json` |
-| `tiles`   | Terrain-RGB tiles, zoom 0–8, quadtree-pruned                          | `density_<epoch>.pmtiles`  |
+| step      | does                                                                    | writes                     |
+| --------- | ----------------------------------------------------------------------- | -------------------------- |
+| `fetch`   | downloads GHS-POP and GeoNames                                          | `data/raw/`                |
+| `density` | people per cell → people per km² over a 3×3 (~3 km) box                 | `density_<epoch>_30ss.tif` |
+| `peaks`   | divide tree, names, `.npz` of every peak with prominence ≥ 100          | `tree_<epoch>.npz`         |
+| `web`     | height rasters as greyscale PNGs, and every peak with prominence ≥ 2000 | `web/`                     |
 
-`prominence export --min-prominence N` re-exports the web JSON from the saved
-tree at another threshold in seconds.
+The built output is also on the `web-data` branch.
+
+## How the map works
+
+- **One byte per cell.** Density is log-spaced over 254 steps of about 5 %, so
+  the whole planet at 1 km fits in a few dozen MB of PNG. The world loads
+  as one coarse raster; 15° squares at full resolution follow as the camera
+  comes down.
+- **Heights are drawn as the square root of density.** Linear buries every pass
+  between two cities; logarithmic flattens the cities.
+- **"Is it one city?"** is a lookup, not a search: key col heights never rise
+  walking up the divide tree, so the level at which places part is the lowest
+  key col on the path between them. The red landmass is a flood fill of the
+  same grid, from the summit, at the current sea level.
+- **People per island** come from a second sweep that records the population of
+  every landmass at 61 sea levels.
 
 ## Method notes
 
@@ -74,18 +91,18 @@ tree at another threshold in seconds.
 - **Names** come from GeoNames cities of 15,000+ people. Each city belongs to
   the peak whose territory (key col contour minus children's contours) it
   stands in; peaks then claim names in descending order of prominence, taking
-  the most populous unclaimed city anywhere on their mountain. A peak with no
-  city borrows the nearest one within 30 km, shown as "near …".
-- **Tiles** encode density as `0.1 × (R·65536 + G·256 + B)` without the usual
-  −10,000 m Terrain-RGB offset, so that sea level stays exact in the reduced
-  precision of fragment shaders.
+  the most populous unclaimed city on their mountain within 40 km, discounted
+  for distance from the summit. A peak with no city borrows the nearest one
+  within 30 km, shown as "near …".
+- **Rasters** round density down to the byte, so the map may join two cities one
+  step (5 %) late but never splits a landmass that the divide tree says is whole.
+  Every number on screen comes from the tree, not from the rasters.
 
 ## Data
 
 - Population: [GHSL GHS-POP R2023A](https://human-settlement.emergency.copernicus.eu/download.php?ds=pop)
-  (European Commission, Joint Research Centre), CC BY 4.0. Global grids at
-  30 arc-seconds (~1 km) and 3 arc-seconds (~100 m), stitched into one
-  multi-resolution pyramid.
+  (European Commission, Joint Research Centre), CC BY 4.0. Global grid at
+  30 arc-seconds (~1 km).
 - Place names: [GeoNames](https://www.geonames.org/), CC BY 4.0.
 - Land and lake outlines: [Natural Earth](https://www.naturalearthdata.com/), public
   domain. GHS-POP alone cannot tell empty land from water; both are zero.

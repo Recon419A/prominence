@@ -32,6 +32,9 @@ h1 { margin: 4px 0 10px; font-weight: 750; font-stretch: 84%; font-size: clamp(3
 #islands b { font-weight: 650; }
 #islands span { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+h1, #answer { transition: opacity .4s; }
+.roaming h1, .roaming #answer { opacity: 0; pointer-events: none; }
+
 #gauge { position: fixed; right: var(--edge); top: 50%; transform: translateY(-50%); height: min(56vh, 520px); width: 60px; display: flex; flex-direction: column; align-items: flex-end; }
 #level { white-space: nowrap; font-weight: 700; font-size: 22px; font-stretch: 88%; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.05; text-shadow: 0 0 8px #000; }
 #level small { display: block; font-weight: 400; font-size: 13px; font-stretch: 100%; color: var(--soft); }

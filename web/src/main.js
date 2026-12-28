@@ -386,8 +386,9 @@ function placeLabels() {
   const next = [];
   const limit = small() ? 14 : 34;
   const title = $("question").getBoundingClientRect();
+  const roaming = document.body.classList.contains("roaming");
   const answer = $("islands").children.length ? $("islands") : $("answer");
-  boxes.push([0, 0, Math.max(title.right, $("answer").getBoundingClientRect().right) + 10, answer.getBoundingClientRect().bottom + 8]);
+  if (!roaming) boxes.push([0, 0, Math.max(title.right, $("answer").getBoundingClientRect().right) + 10, answer.getBoundingClientRect().bottom + 8]);
   boxes.push([w - (small() ? 150 : 170), h * 0.18, w, h * 0.84], [0, h - (small() ? 110 : 76), w, h]);
   const order = shownOrder();
   for (const p of order) {
@@ -646,6 +647,8 @@ function render() {
   shift = shift.map((s, i) => s + (want[i] - s) * 0.06);
   if (Math.hypot(want[0] - shift[0], want[1] - shift[1]) > 0.002) dirty = true;
   steady();
+  // Out of the way once someone is exploring on their own.
+  document.body.classList.toggle("roaming", !state.picked.length && camera.distance < 0.8);
   view = look(camera, innerWidth / innerHeight, shift);
   if (terrain.draw(camera, view, { sea: state.sea, pulse: state.pulse })) dirty = true;
   placeLabels();
