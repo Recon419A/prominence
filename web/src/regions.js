@@ -59,6 +59,79 @@ export class Regions {
     return [Math.floor((lon - west) * cellsPerDegree), Math.floor((north - lat) * cellsPerDegree)];
   }
 
+  /** Load every region that touches a box of cells. False if some would not come. */
+  async ensure([x0, y0, x1, y1]) {
+    const keys = [];
+    for (let cy = Math.floor(y0 / this.size); cy <= Math.floor(y1 / this.size); cy++) {
+      for (let cx = Math.floor(x0 / this.size); cx <= Math.floor(x1 / this.size); cx++) {
+        if (this.available.has(`${cy}-${cx}`)) keys.push(`${cy}-${cx}`);
+      }
+    }
+    const until = performance.now() + 20_000;
+    for (;;) {
+      const missing = keys.filter((k) => !this.get(k));
+      if (!missing.length) return true;
+      if (performance.now() > until) return false;
+      missing.forEach((k) => this.request(k));
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  }
+
+  /**
+   * The shortest walk between two places that never drops below a density, as
+   * [lat, lon, byte] per cell. Null if it would have to leave the area around
+   * them, or if the grid there did not load.
+   */
+  async route(from, to, level) {
+    const n = this.size;
+    const [a, b] = [this.cellOf(...from), this.cellOf(...to)];
+    const margin = 90 + Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.7);
+    const x0 = Math.min(a[0], b[0]) - margin;
+    const y0 = Math.min(a[1], b[1]) - margin;
+    const width = Math.max(a[0], b[0]) + margin - x0;
+    const height = Math.max(a[1], b[1]) + margin - y0;
+    if (!(await this.ensure([x0, y0, x0 + width, y0 + height]))) return null;
+    const floor = Math.floor(toByte(level, this.tree.maxDensity) + 1e-4);
+    const ground = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const [gx, gy] = [x + x0, y + y0];
+        const [cx, cy] = [Math.floor(gx / n), Math.floor(gy / n)];
+        const region = this.loaded.get(`${cy}-${cx}`);
+        if (region) ground[y * width + x] = region.data[(gy - cy * n + 1) * (n + 2) + gx - cx * n + 1];
+      }
+    }
+    const start = (a[1] - y0) * width + a[0] - x0;
+    const goal = (b[1] - y0) * width + b[0] - x0;
+    const back = new Int32Array(width * height).fill(-1);
+    back[start] = start;
+    let edge = [start];
+    // Straight steps before diagonal ones keep the walk from zigzagging.
+    const steps = [1, -1, width, -width, width + 1, width - 1, -width + 1, -width - 1];
+    while (edge.length && back[goal] < 0) {
+      const next = [];
+      for (const at of edge) {
+        const x = at % width;
+        if (x === 0 || x === width - 1) continue;
+        for (const step of steps) {
+          const to = at + step;
+          if (to < 0 || to >= back.length || back[to] >= 0 || ground[to] < floor) continue;
+          back[to] = at;
+          next.push(to);
+        }
+      }
+      edge = next;
+    }
+    if (back[goal] < 0) return null;
+    const { west, north, cellsPerDegree } = this.tree;
+    const out = [];
+    for (let at = goal; ; at = back[at]) {
+      const [x, y] = [at % width, Math.floor(at / width)];
+      out.push([north - (y + y0 + 0.5) / cellsPerDegree, west + (x + x0 + 0.5) / cellsPerDegree, ground[at]]);
+      if (at === start) return out.reverse();
+    }
+  }
+
   /**
    * Flood the grid outwards from a place, staying above the sea. Returns the
    * cells as runs, or null if the start is under water or not loaded. Regions

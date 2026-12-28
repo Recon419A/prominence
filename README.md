@@ -37,7 +37,8 @@ they stop being one.
 pipeline/   Python: fetch GHS-POP, compute the divide tree, write rasters and
             peaks for the browser.
 web/        The map: plain ES modules and WebGL 2. No build step, no
-            dependencies.
+            dependencies. Two looks, night and blueprint; `#briefing` in the
+            address runs the guided walk to the point where BosWash splits.
 data/       Raw downloads and derived outputs (not committed).
 ```
 

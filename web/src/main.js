@@ -39,11 +39,17 @@ const state = {
   join: null,
   pulse: 0,
   spinning: !calm.matches,
+  look: "night",
+  brief: false,
+  callout: null,
+  route: null,
 };
 const camera = { lon: HOME.lon * RAD, lat: HOME.lat * RAD, distance: HOME.distance, pitch: 0, bearing: 0 };
 let shift = [0, 0];
 let flight = null;
 let tide = null;
+let clip = null;
+let typing = null;
 let dirty = true;
 let atlas, tree, regions, terrain, view;
 
@@ -52,6 +58,7 @@ const wake = () => (dirty = true);
 // --- Camera ---------------------------------------------------------------
 
 function aim() {
+  if (state.brief) return [0, 0.08];
   const wide = innerWidth > 1000;
   const near = camera.distance < 1.2;
   return wide ? [near ? 0.16 : 0.24, 0] : [0, near ? -0.18 : -0.2];
@@ -243,6 +250,7 @@ function tellPicked() {
     if (on) b.scrollIntoView({ block: "nearest", inline: "center", behavior: calm.matches ? "auto" : "smooth" });
   }
   ticks();
+  tellStamp();
 }
 
 /** Text with <b> as the only markup; place names stay text. */
@@ -311,6 +319,8 @@ let journey = 0;
 
 async function pick(peaks, story = null) {
   const mine = ++journey;
+  endBrief();
+  state.route = null;
   tide = null;
   state.picked = peaks;
   state.story = story;
@@ -361,15 +371,20 @@ const homeDistance = () => (innerWidth < innerHeight ? 3.3 : HOME.distance);
 
 function fromHash() {
   const name = decodeURIComponent(location.hash.slice(1));
+  if (name === "briefing") return brief();
+  if (name === "night" || name === "blueprint") return setLook(name);
   const story = STORIES.find((s) => s.id === name);
   if (story) return openStory(story);
   const peaks = name.split("--").map((s) => (s ? tree.find(s) : -1)).filter((p) => p >= 0);
   if (peaks.length) pick([...new Set(peaks)]);
 }
 
+function storyPeaks(story) {
+  return [...new Set(story.places.map(([name, lat, lon]) => tree.find(name, [lat, lon])).filter((p) => p >= 0))];
+}
+
 function openStory(story) {
-  const peaks = story.places.map(([name, lat, lon]) => tree.find(name, [lat, lon])).filter((p) => p >= 0);
-  pick([...new Set(peaks)], story);
+  pick(storyPeaks(story), story);
 }
 
 function choose(p) {
@@ -388,20 +403,20 @@ function placeLabels() {
   const close = camera.distance < 0.6;
   const boxes = [];
   const next = [];
-  const limit = small() ? 14 : 34;
+  const limit = state.brief ? 0 : small() ? 14 : 34;
   const title = $("question").getBoundingClientRect();
   const roaming = document.body.classList.contains("roaming");
   const answer = $("islands").children.length ? $("islands") : $("answer");
   if (!roaming) boxes.push([0, 0, Math.max(title.right, $("answer").getBoundingClientRect().right) + 10, answer.getBoundingClientRect().bottom + 8]);
   boxes.push([w - (small() ? 150 : 170), h * 0.18, w, h * 0.84], [0, h - (small() ? 110 : 76), w, h]);
+  boxes.push(...panels);
   const order = shownOrder();
   for (const p of order) {
     if (next.length >= limit) break;
     const chosen = state.picked.includes(p);
     if (!chosen && !tree.contained[p]) continue;
-    // The coarse world grid flattens summits, so from orbit names sit lower.
-    const drawn = tree.height[p] * (camera.distance > 1.2 ? 0.15 : 1);
-    const top = terrain.surface(Math.max(drawn, state.sea), camera);
+    if (!terrain.project(tree.lon[p], tree.lat[p], 1, view)?.every((v) => v > -0.2 && v < 1.4)) continue;
+    const top = terrain.surface(Math.max(terrain.drawnDensity(tree.lat[p], tree.lon[p]), state.sea), camera);
     const at = terrain.project(tree.lon[p], tree.lat[p], top, view);
     if (!at) continue;
     const [x, y] = [at[0] * w, at[1] * h];
@@ -463,6 +478,382 @@ function shownOrder() {
   return orderCache;
 }
 
+// --- Blueprint look -------------------------------------------------------
+
+const EARTH_KM = 6371;
+
+function setLook(name) {
+  state.look = name === "blueprint" ? "blueprint" : "night";
+  const on = state.look === "blueprint";
+  document.body.classList.toggle("blueprint", on);
+  terrain.blueprint = on;
+  for (const b of $("looks").children) b.setAttribute("aria-pressed", String(b.dataset.look === state.look));
+  try {
+    localStorage.setItem("prominence-look", state.look);
+  } catch {
+    // Without storage the choice lasts for this visit.
+  }
+  wake();
+}
+
+function savedLook() {
+  try {
+    return localStorage.getItem("prominence-look");
+  } catch {
+    return null;
+  }
+}
+
+/** Degrees to two places: the source cell is a little under a hundredth. */
+function where(lat, lon) {
+  return `${Math.abs(lat).toFixed(2)}°${lat < 0 ? "S" : "N"} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? "W" : "E"}`;
+}
+
+/** The place in question: the pass where they split, else the picked summit. */
+function focus() {
+  const pass = state.join?.pass ?? -1;
+  if (pass >= 0 && state.join.level > tree.floor) {
+    return { lat: tree.colLat[pass], lon: tree.colLon[pass], density: state.join.level, pass: true };
+  }
+  const [p] = state.picked;
+  return p === undefined ? null : { lat: tree.lat[p], lon: tree.lon[p], density: tree.height[p], pass: false };
+}
+
+/** What the verdict comes to, by the same two lines the gauge marks. */
+function tellStamp() {
+  const stamp = $("stamp");
+  const level = state.join?.level;
+  stamp.hidden = level === undefined;
+  $("enhance").hidden = !focus();
+  $("brief").hidden = state.picked.length === 1 || (level !== undefined && level <= tree.floor);
+  if (level === undefined) return;
+  stamp.textContent = `One city: ${level >= URBAN_CENTRE ? "match" : level >= URBAN_CLUSTER ? "partial match" : "no match"}`;
+  stamp.className = level < URBAN_CLUSTER ? "no" : "";
+  // Start the blink again for each new question.
+  stamp.replaceWith(stamp.cloneNode(true));
+}
+
+const marks = new Map();
+let panels = [];
+/** Reticles on the picked summits and the pass, with what the tree says of each. */
+function placeHud() {
+  const hud = $("hud");
+  const want = [];
+  panels = [];
+  if (state.brief) {
+    if (state.callout) want.push(state.callout);
+  } else if (state.look === "blueprint") {
+    for (const p of state.picked) {
+      const under = tree.height[p] <= state.sea;
+      want.push({
+        key: `p${p}`,
+        lat: tree.lat[p],
+        lon: tree.lon[p],
+        text: ["", `${where(tree.lat[p], tree.lon[p])}\nPeak ${density(tree.height[p])}/km²${under ? "\nUnder water" : ""}`],
+      });
+    }
+    const f = focus();
+    if (f?.pass) {
+      want.push({
+        key: `c${state.join.pass}`,
+        lat: f.lat,
+        lon: f.lon,
+        kind: "pass",
+        text: ["Split point", `${where(f.lat, f.lon)}\n${density(f.density)} people/km²`],
+      });
+    }
+  }
+  // The split comes first: where two panels would overlap, the later one goes.
+  want.reverse();
+  const [w, h] = [innerWidth, innerHeight];
+  const live = new Set();
+  for (const m of want) {
+    const at = terrain.project(m.lon, m.lat, terrain.surface(Math.max(terrain.drawnDensity(m.lat, m.lon), state.sea), camera), view);
+    if (!at || at[0] < 0 || at[1] < 0 || at[0] > 1 || at[1] > 1) continue;
+    live.add(m.key);
+    let el = marks.get(m.key);
+    if (!el) {
+      el = document.createElement("div");
+      const text = document.createElement("p");
+      if (m.text[0]) text.append(Object.assign(document.createElement("b"), { textContent: m.text[0] }));
+      text.append(document.createElement("span"));
+      el.append(document.createElement("i"), text);
+      hud.append(el);
+      marks.set(m.key, el);
+    }
+    el.querySelector("span").textContent = m.text[1];
+    const left = at[0] > (small() ? 0.5 : 0.68);
+    const wide = Math.max(...m.text.join("\n").split("\n").map((line) => line.length)) * 7.2 + 22;
+    const tall = m.text.join("\n").trim().split("\n").length * 20 + 12;
+    const x = at[0] * w + (left ? -34 - wide : 34);
+    const y = at[1] * h - 14;
+    const box = [x, y, x + wide, y + tall];
+    const clash = panels.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1]);
+    if (!clash && (m.kind || !small())) panels.push(box);
+    el.className = `mark ${m.kind ?? ""} ${left ? "left" : ""} ${clash ? "bare" : ""}`;
+    el.style.transform = `translate(${(at[0] * w).toFixed(1)}px, ${(at[1] * h).toFixed(1)}px)`;
+  }
+  for (const [key, el] of marks) {
+    if (live.has(key)) continue;
+    el.remove();
+    marks.delete(key);
+  }
+  drawRoute();
+  if (state.look === "blueprint") {
+    const lon = Math.atan2(Math.sin(camera.lon), Math.cos(camera.lon)) / RAD;
+    $("view").textContent = `${where(camera.lat / RAD, lon)}\nRange ${whole.format(Math.round(camera.distance * EARTH_KM))} km`;
+  }
+}
+
+/** Closer to the place in question each time, as on television. */
+function enhance() {
+  const f = focus();
+  if (!f) return;
+  journey++;
+  tide = null;
+  flyTo({ lon: f.lon * RAD, lat: f.lat * RAD, distance: Math.max(camera.distance * 0.45, 0.012), pitch: Math.max(camera.pitch, 0.9), bearing: camera.bearing }, 900);
+}
+
+/** The walk so far, projected onto the terrain. */
+function drawRoute() {
+  const { route } = state;
+  const svg = $("route");
+  svg.style.display = route ? "" : "none";
+  if (!route) return;
+  const parts = [];
+  let down = false;
+  let tip = null;
+  const end = Math.min(route.points.length - 1, Math.floor(route.shown));
+  for (let i = 0; i <= end; i++) {
+    const [lat, lon, high] = route.points[i];
+    const at = terrain.project(lon, lat, terrain.surface(Math.max(high, state.sea), camera), view);
+    tip = at && [at[0] * innerWidth, at[1] * innerHeight];
+    if (tip) parts.push(`${down ? "L" : "M"}${tip[0].toFixed(1)} ${tip[1].toFixed(1)}`);
+    down = !!tip;
+  }
+  for (const path of svg.querySelectorAll("path")) path.setAttribute("d", parts.join(""));
+  const dot = svg.querySelector("circle");
+  dot.style.display = tip && end < route.points.length - 1 ? "" : "none";
+  if (tip) dot.setAttribute("transform", `translate(${tip[0].toFixed(1)} ${tip[1].toFixed(1)})`);
+}
+
+// --- Briefing -------------------------------------------------------------
+
+/** Run a step on every frame for a while. */
+function play(ms, step) {
+  if (calm.matches) ms = 1;
+  return new Promise((done) => {
+    clip = { start: performance.now(), ms, step, done };
+    wake();
+  });
+}
+
+function say(text) {
+  $("spoken").textContent = text;
+  typing = { text, start: performance.now() };
+  if (calm.matches) $("caption").textContent = text;
+}
+
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+/** Heading from one place to another, clockwise from north, in radians. */
+function heading([lat1, lon1], [lat2, lon2]) {
+  return Math.atan2((lon2 - lon1) * Math.cos(((lat1 + lat2) / 2) * RAD), lat2 - lat1);
+}
+const compass = (a, b) => COMPASS[(Math.round(heading(a, b) / (Math.PI / 4)) + 8) % 8];
+const spot = (p) => [tree.lat[p], tree.lon[p]];
+
+/** Visit each city once, nearest next, with the weakest link as late as it will go. */
+function itinerary(peaks) {
+  const gap = (a, b) => Math.hypot(tree.lat[a] - tree.lat[b], (tree.lon[a] - tree.lon[b]) * Math.cos(tree.lat[a] * RAD));
+  const tours = peaks.map((first) => {
+    const left = peaks.filter((p) => p !== first);
+    const tour = [first];
+    let length = 0;
+    while (left.length) {
+      left.sort((a, b) => gap(tour.at(-1), a) - gap(tour.at(-1), b));
+      length += gap(tour.at(-1), left[0]);
+      tour.push(left.shift());
+    }
+    const levels = tour.slice(1).map((p, i) => tree.joinLevel([tour[i], p]).level);
+    const weakest = levels.indexOf(Math.min(...levels));
+    return { tour, weakest, length };
+  });
+  const shortest = Math.min(...tours.map((t) => t.length));
+  return tours.filter((t) => t.length < shortest * 1.05).sort((a, b) => b.weakest - a.weakest)[0];
+}
+
+/** Take the corners off a walk along grid cells. */
+function smooth(points, reach) {
+  return points.map((_, i) => {
+    const k = Math.min(reach, i, points.length - 1 - i);
+    const near = points.slice(i - k, i + k + 1);
+    return [0, 1, 2].map((c) => near.reduce((s, p) => s + p[c], 0) / near.length);
+  });
+}
+
+function endBrief() {
+  if (!state.brief) return;
+  state.brief = false;
+  state.callout = null;
+  clip = null;
+  typing = null;
+  $("caption").textContent = "";
+  document.body.classList.remove("briefing", "tide");
+  if (state.route) state.route.shown = Infinity;
+  wake();
+}
+
+/** Leave the briefing at its last frame. */
+function skipBrief() {
+  if (!state.brief) return;
+  journey++;
+  flight = null;
+  tide = null;
+  endBrief();
+  setSea(Math.max(state.join.level, 2) * 1.16);
+  flyTo(framing(state.picked), 900);
+}
+
+async function brief() {
+  if (state.picked.length < 2) {
+    const story = STORIES[0];
+    state.story = story;
+    state.picked = storyPeaks(story);
+  }
+  const mine = ++journey;
+  const gone = () => mine !== journey;
+  const hold = (ms) => new Promise((r) => setTimeout(r, calm.matches ? Math.max(ms, 3200) : ms));
+  setLook("blueprint");
+  tide = null;
+  state.spinning = false;
+  state.join = tree.joinLevel(state.picked);
+  state.route = null;
+  state.callout = null;
+  terrain.maskGoal = 0;
+  tellPicked();
+  setSea(1);
+  state.brief = true;
+  document.body.classList.remove("tide");
+  document.body.classList.add("briefing");
+  say("Finding the way through");
+
+  const { tour, weakest } = itinerary(state.picked);
+  const legs = [];
+  const all = [];
+  for (let i = 1; i < tour.length; i++) {
+    const { level, pass } = tree.joinLevel([tour[i - 1], tour[i]]);
+    const via = [tree.colLat[pass], tree.colLon[pass]];
+    const [there, on] = [await regions.route(spot(tour[i - 1]), via, level), await regions.route(via, spot(tour[i]), level)];
+    if (gone()) return;
+    if (!there || !on) {
+      // Without the walk there is nothing to brief: show the usual answer.
+      return pick(state.picked, state.story);
+    }
+    const start = Math.max(all.length - 1, 0);
+    all.push(...(all.length ? there.slice(1) : there));
+    const middle = all.length - 1;
+    all.push(...on.slice(1));
+    legs.push({ from: tour[i - 1], to: tour[i], level, start, middle, end: all.length - 1 });
+  }
+  const top = (byte) => Math.exp((Math.max(byte - 2, 0) / 253) * Math.log(tree.maxDensity));
+  const points = smooth(all, 5).map(([lat, lon, byte]) => [lat, lon, top(byte)]);
+  // The camera follows a much calmer line than the one it draws.
+  const calmLine = smooth(all, Math.max(8, Math.round(all.length / 16)));
+  state.route = { points, shown: 0 };
+  const span = all.length / tree.cellsPerDegree * RAD;
+  const close = Math.max(0.016, Math.min(0.11, span * 0.36));
+  const reach = Math.max(6, Math.round(all.length / 12));
+  const view = (i) => {
+    const k = Math.max(0, Math.min(calmLine.length - 1, i));
+    const [lo, hi] = [Math.floor(k), Math.min(calmLine.length - 1, Math.floor(k) + 1)];
+    const mix = (c) => calmLine[lo][c] + (calmLine[hi][c] - calmLine[lo][c]) * (k - lo);
+    const back = calmLine[Math.max(0, Math.floor(k) - reach)];
+    const ahead = calmLine[Math.min(calmLine.length - 1, Math.floor(k) + reach)];
+    return { lat: mix(0) * RAD, lon: mix(1) * RAD, bearing: heading(back, ahead) * 0.75 };
+  };
+  const callout = (p) => ({
+    key: `b${p}`,
+    lat: tree.lat[p],
+    lon: tree.lon[p],
+    kind: "stop",
+    text: [tree.label(p), `${where(...spot(p))}\nPeak ${density(tree.height[p])}/km²`],
+  });
+  const travel = (from, to, zoom = 1) => {
+    const was = { distance: camera.distance, bearing: camera.bearing };
+    const ms = Math.max(2400, Math.min(6500, ((to - from) / all.length) * 15000));
+    return play(ms, (t) => {
+      const s = t * t * (3 - 2 * t);
+      const i = from + (to - from) * s;
+      const v = view(i);
+      state.route.shown = i;
+      camera.lat = v.lat;
+      camera.lon = v.lon;
+      const turn = Math.atan2(Math.sin(v.bearing - camera.bearing), Math.cos(v.bearing - camera.bearing));
+      camera.bearing += turn * (calm.matches ? 1 : 0.05);
+      camera.distance = was.distance * (zoom * close / was.distance) ** s;
+    });
+  };
+
+  await flyTo({ ...view(0), distance: close, pitch: 1.08 }, 3600);
+  if (gone()) return;
+  state.callout = callout(tour[0]);
+  say(`You start in ${tree.label(tour[0])}. At its densest, ${density(tree.height[tour[0]])} people per km².`);
+  wake();
+  await hold(3200);
+  if (gone()) return;
+  for (const [i, leg] of legs.entries()) {
+    state.callout = null;
+    const way = compass(spot(leg.from), spot(leg.to));
+    if (i !== weakest) {
+      say(`Make your way ${way} to ${tree.label(leg.to)}. The thinnest stretch still holds ${density(leg.level)} per km².`);
+      await travel(leg.start, leg.end);
+      if (gone()) return;
+      state.callout = callout(leg.to);
+      wake();
+      await hold(1500);
+      if (gone()) return;
+      continue;
+    }
+    say(`Keep moving ${way}, toward ${tree.label(leg.to)}. Now it thins out.`);
+    await travel(leg.start, leg.middle, 0.8);
+    if (gone()) return;
+    const f = focus();
+    state.callout = { key: "weak", lat: f.lat, lon: f.lon, kind: "pass", text: ["Weak point", `${where(f.lat, f.lon)}\n${density(f.density)} people/km²`] };
+    say(`This is the weak point. Every way through to ${tree.label(leg.to)} drops to ${density(f.density)} per km² or lower. This one drops the least.`);
+    await flyTo({ lat: f.lat * RAD, lon: f.lon * RAD, bearing: camera.bearing, distance: close * 0.42, pitch: 1.0 }, 2200);
+    if (gone()) return;
+    await hold(4200);
+    if (gone()) return;
+    state.callout = null;
+    await travel(leg.middle, leg.end);
+    if (gone()) return;
+    say(`Past it, you are in ${tree.label(leg.to)}.`);
+    state.callout = callout(leg.to);
+    wake();
+    await hold(1300);
+    if (gone()) return;
+  }
+  // Out again, to see the whole of it go.
+  state.callout = null;
+  const { level } = state.join;
+  const beyond = tour.slice(weakest + 1).map((p) => tree.label(p));
+  say(`Raise the sea past ${density(level)}, and ${list(beyond)} ${beyond.length > 1 ? "are" : "is"} cut off.`);
+  document.body.classList.add("tide");
+  await flyTo(framing(state.picked), 2600);
+  if (gone()) return;
+  await runTide(level * 0.94, 2200);
+  if (gone()) return;
+  await hold(500);
+  if (gone()) return;
+  await runTide(level * 1.16, 1500);
+  if (gone()) return;
+  state.pulse = calm.matches ? 0 : 1;
+  await hold(1500);
+  if (gone()) return;
+  endBrief();
+  tellPicked();
+}
+
 // --- Input ----------------------------------------------------------------
 
 function bindMap() {
@@ -472,6 +863,14 @@ function bindMap() {
   let gesture = null;
   const stop = () => {
     state.spinning = false;
+    // Touching the map takes over from the briefing where it stands.
+    if (state.brief) {
+      journey++;
+      tide = null;
+      flight = null;
+      endBrief();
+      return;
+    }
     if (flight) {
       flight.done();
       flight = null;
@@ -629,6 +1028,21 @@ function tick(now) {
     camera.lon -= dt * 0.00005;
     dirty = true;
   }
+  if (clip) {
+    const c = clip;
+    const t = Math.max(0, Math.min(1, (now - c.start) / c.ms));
+    c.step(t);
+    if (t >= 1) {
+      if (clip === c) clip = null;
+      c.done();
+    }
+    dirty = true;
+  }
+  if (typing && !calm.matches) {
+    const n = Math.floor((now - typing.start) / 22);
+    $("caption").textContent = typing.text.slice(0, n);
+    if (n >= typing.text.length) typing = null;
+  }
   if (tide) {
     const w = tide;
     const t = Math.max(0, Math.min(1, (now - w.start) / w.ms));
@@ -664,6 +1078,7 @@ function render() {
   document.body.classList.toggle("roaming", !state.picked.length && camera.distance < 0.8);
   view = look(camera, innerWidth / innerHeight, shift);
   if (terrain.draw(camera, view, { sea: state.sea, pulse: state.pulse })) dirty = true;
+  placeHud();
   placeLabels();
 }
 
@@ -694,6 +1109,14 @@ async function start() {
   bindMap();
   bindGauge();
   bindSearch();
+  $("hud").append(Object.assign(document.createElement("p"), { id: "view" }));
+  for (const b of $("looks").children) b.addEventListener("click", () => setLook(b.dataset.look));
+  $("hud").insertAdjacentHTML("afterbegin", '<svg id="route"><path class="halo"/><path class="line"/><path class="core"/><circle r="6"/></svg>');
+  $("enhance").addEventListener("click", enhance);
+  $("brief").addEventListener("click", brief);
+  $("skip").addEventListener("click", skipBrief);
+  addEventListener("keydown", (e) => e.key === "Escape" && skipBrief());
+  setLook(savedLook());
   $("home").addEventListener("click", goHome);
   $("about-open").addEventListener("click", () => $("about").showModal());
   addEventListener("resize", wake);
@@ -718,5 +1141,5 @@ start().catch((error) => {
 
 export { state, camera };
 if (new URLSearchParams(location.search).has("debug")) {
-  Object.assign(window, { prominence: { state, camera, pick, setSea, render, get tree() { return tree; }, get terrain() { return terrain; }, get regions() { return regions; } } });
+  Object.assign(window, { prominence: { state, camera, pick, brief, skipBrief, setSea, setLook, render, get tree() { return tree; }, get terrain() { return terrain; }, get regions() { return regions; } } });
 }

@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=Share+Tech+Mono&display=swap");
 :root { color-scheme: dark; --ink: #f4f2ee; --soft: #a9abb1; --red: #ff2a17; --ice: #7cc4ff; --edge: clamp(16px, 3vw, 40px); }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; margin: 0; }
@@ -77,7 +77,78 @@ dialog :focus-visible { outline-color: #111214; }
 body.loading nav, body.loading #gauge { opacity: 0; pointer-events: none; }
 nav, #gauge { transition: opacity .8s; }
 
+#looks { position: fixed; top: calc(var(--edge) * .7); right: var(--edge); display: flex; padding: 3px; border: 1px solid #ffffff3d; border-radius: 22px; background: #0b0c0fe0; }
+#looks button { min-height: 38px; padding: 0 14px; border-radius: 19px; font-size: 14px; font-weight: 600; }
+#looks button[aria-pressed="true"] { background: var(--ink); color: #0a0a0b; }
+body.loading #looks { visibility: hidden; }
+#hud { display: none; }
+
+/* The crime-lab look. Red is kept for the city in question and the split. */
+.blueprint { --ink: #eaf7ff; --soft: #a4cdec; --red: #ff3b35; --ice: #dff4ff; --panel: #04203fd9; --rule: #8fd0ff70; --mono: "Share Tech Mono", ui-monospace, Menlo, Consolas, monospace; background: #03142c; }
+.blueprint h1 { font-stretch: 75%; font-weight: 700; text-transform: uppercase; letter-spacing: -.005em; text-shadow: 0 0 22px #03142c; }
+.blueprint #answer, .blueprint #islands { text-shadow: 0 0 10px #03142c, 0 0 4px #03142c; }
+.blueprint #home { font-family: var(--mono); font-stretch: 100%; }
+.blueprint #labels span { font: 400 14px var(--mono); text-shadow: 0 0 3px #03142c, 0 0 8px #03142c; }
+.blueprint #labels span.big { font: 400 18px var(--mono); }
+.blueprint #labels span.one { color: #ffb3ac; }
+.blueprint #labels span.two { color: #fff; }
+.blueprint #islands i { border-radius: 0; }
+.blueprint #track { background: linear-gradient(#eaf7ff, #7cc4ee 40%, #0c3a68); border-radius: 0; }
+.blueprint #thumb { border-radius: 0; box-shadow: 0 0 18px #ff3b35aa; }
+.blueprint #ticks span, .blueprint #count, .blueprint #level { text-shadow: 0 0 6px #03142c, 0 0 3px #03142c; }
+.blueprint :is(#city, #stories button, #looks, #looks button, #hits, #hits button) { border-radius: 2px; }
+.blueprint :is(#city, #stories button, #looks, #hits) { background: var(--panel); border-color: var(--rule); }
+.blueprint :is(#stories, #looks) button[aria-pressed="true"] { background: var(--ink); color: #04203f; }
+.blueprint #hud { display: block; position: fixed; inset: 0; overflow: hidden; pointer-events: none; font: 400 14px/1.4 var(--mono); }
+.blueprint #hud::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(#0000 0 2px, #00143022 2px 3px); }
+.blueprint #hud::after { content: ""; position: absolute; left: 0; right: 0; top: -22vh; height: 22vh; background: linear-gradient(#0000, #9adcff14 92%, #d8f3ff40); animation: sweep 7s linear infinite; }
+@keyframes sweep { to { transform: translateY(130vh); } }
+.mark { position: absolute; left: 0; top: 0; color: var(--ink); }
+.mark i { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; --b: 2px solid currentColor; background: linear-gradient(currentColor, currentColor) 50% 50% / 3px 3px no-repeat, conic-gradient(from 90deg at 2px 2px, #0000 90deg, currentColor 0) 0 0 / 0 0; border: 0; }
+.mark i::before, .mark i::after { content: ""; position: absolute; inset: 0; border: 2px solid; clip-path: polygon(0 0, 28% 0, 28% 100%, 0 100%, 0 72%, 100% 72%, 100% 100%, 72% 100%, 72% 0, 100% 0, 100% 28%, 0 28%); }
+.mark i::after { display: none; }
+.mark p { position: absolute; left: 34px; top: -14px; margin: 0; padding: 5px 9px; white-space: pre; background: var(--panel); border-left: 2px solid currentColor; }
+.mark p::before { content: ""; position: absolute; right: 100%; top: 13px; width: 17px; height: 1px; background: currentColor; }
+.mark.left p { left: auto; right: 34px; border-left: 0; border-right: 2px solid; }
+.mark.left p::before { right: auto; left: 100%; }
+.mark b { display: block; font-weight: 700; }
+.mark.pass { color: #ff5a52; z-index: 1; }
+.mark.pass p { color: #ffe3e0; background: #4a0712e0; border-color: #ff5a52; }
+.mark.pass i { animation: lock .5s cubic-bezier(.2, .8, .2, 1); }
+@keyframes lock { from { transform: scale(7) rotate(45deg); opacity: 0; } }
+#view { position: absolute; right: var(--edge); top: calc(var(--edge) * .7 + 56px); margin: 0; text-align: right; color: var(--soft); white-space: pre; }
+#stamp { display: none; }
+.blueprint #stamp:not([hidden]) { display: table; margin: 2px 0 10px; padding: 3px 10px; border: 2px solid; color: var(--ink); font: 400 18px/1.4 var(--mono); }
+.blueprint #stamp.no { color: #fff; background: #d3141b; border-color: #ff6a62; }
+.blueprint #stamp:not([hidden]) { animation: blink .28s steps(2, jump-none) 5; }
+@keyframes blink { from { opacity: .1; } }
+#lab { position: fixed; right: var(--edge); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 52px); display: flex; gap: 8px; }
+#lab button, #skip { height: 44px; padding: 0 16px; border: 1px solid var(--rule); border-radius: 2px; background: var(--panel); color: #fff; font: 400 17px var(--mono); }
+#lab #brief { border: 2px solid #ff6a62; background: #b30f17; }
+#lab #brief:hover { background: #d3141b; }
+#lab #enhance:hover, #skip:hover { border-color: #fff; }
+body:not(.blueprint) #lab, .loading #lab, .briefing #lab { display: none; }
+#route { position: absolute; inset: 0; width: 100%; height: 100%; }
+#route path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+#route .halo { stroke: #ff3b3555; stroke-width: 10; }
+#route .line { stroke: #ff5148; stroke-width: 3; }
+#route .core { stroke: #ffe9e6; stroke-width: 1; }
+#route circle { fill: #fff; stroke: #ff3b35; stroke-width: 4; }
+#caption, #skip { display: none; }
+#spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.briefing #caption:not(:empty) { display: block; position: fixed; left: 50%; bottom: max(90px, 11vh); transform: translateX(-50%); width: min(680px, 100vw - 32px); margin: 0; padding: 14px 18px; background: var(--panel); border-left: 3px solid #ff3b35; font: 400 clamp(18px, 2.1vw, 24px)/1.35 var(--mono); min-height: 3.9em; }
+.briefing #caption::after { content: ""; display: inline-block; width: .55em; height: 1em; margin-left: 3px; vertical-align: -.12em; background: currentColor; animation: blink .8s steps(2, jump-none) infinite; }
+.briefing #skip { display: block; position: fixed; left: 50%; transform: translateX(-50%); bottom: max(24px, env(safe-area-inset-bottom)); }
+.briefing :is(nav, #gauge, #answer, #islands, #about-open, #looks) { opacity: 0 !important; pointer-events: none; visibility: hidden; }
+.briefing.tide #gauge { opacity: 1 !important; visibility: visible; }
+.blueprint dialog { background: #eaf7ff; color: #04203f; }
+
 @media (max-width: 700px) {
+  #looks { top: 10px; right: 10px; }
+  #looks button { padding: 0 11px; font-size: 13px; }
+  #view { display: none; }
+  .blueprint .mark:not(.pass, .stop) p { display: none; }
+  #lab { right: 16px; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 92px); }
   h1 { font-size: clamp(30px, 9.4vw, 42px); }
   #gauge { height: 44vh; top: 56%; }
   #level { font-size: 19px; }
@@ -91,4 +162,7 @@ nav, #gauge { transition: opacity .8s; }
   h1 { font-size: 30px; } #islands { display: none; }
   #gauge { height: 58vh; top: 46%; } #count { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+.mark.bare p { display: none; }
+.mark.stop p { font-size: 16px; }
+.briefing #stamp { display: none !important; }

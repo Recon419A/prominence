@@ -67,6 +67,8 @@ uniform vec2 uCell;      // one source cell as a fraction of the patch
 uniform sampler2D uMask;
 uniform vec4 uMaskUv;
 uniform float uMaskOn, uFar, uPulse;
+uniform float uBlueprint;
+uniform vec4 uWire;      // wire coordinates: patch corner, wires per patch, strength of the finest
 out vec4 colour;
 const vec3 RED = vec3(1.0, 0.13, 0.07);
 const vec3 ICE = vec3(0.42, 0.74, 1.0);
@@ -80,6 +82,46 @@ vec3 ramp(float t) {
   c = mix(c, vec3(0.36, 0.37, 0.39), smoothstep(0.3, 0.62, t));
   c = mix(c, vec3(0.86, 0.84, 0.80), smoothstep(0.58, 0.8, t));
   return mix(c, vec3(1.0, 0.97, 0.9), smoothstep(0.78, 0.95, t));
+}
+// Coverage of the wires at whole numbers of g, gone before they turn to moire.
+float wires(vec2 g) {
+  vec2 w = max(fwidth(g), vec2(1e-5));
+  vec2 l = (1.0 - smoothstep(0.35, 1.35, abs(fract(g + 0.5) - 0.5) / w)) * (1.0 - smoothstep(0.16, 0.5, w));
+  return max(l.x, l.y);
+}
+// A wire frame on glass. Alpha lets the azure backdrop through.
+vec4 blueprint(float t, float v, float water, float below, float coast, float shore, float sun, float graze, vec2 m) {
+  vec2 g = uWire.xy + vPos * uWire.z;
+  float wire = max(wires(g * 0.5), wires(g) * uWire.w * 0.8);
+  // One diagonal across each cell makes the squares read as a mesh.
+  float mesh = wires(vec2(g.x + g.y) * 0.5) * (1.0 - water);
+  float high = smoothstep(0.42, 0.86, t);
+  vec3 fill = mix(vec3(0.012, 0.085, 0.215), vec3(0.055, 0.33, 0.66), smoothstep(0.2, 0.8, t)) * (0.45 + 0.9 * sun);
+  vec3 ink = mix(vec3(0.12, 0.42, 0.76), vec3(0.80, 0.96, 1.0), high);
+  vec3 redFill = mix(vec3(0.20, 0.012, 0.045), vec3(0.72, 0.035, 0.05), smoothstep(0.3, 0.8, t)) * (0.5 + 0.9 * sun);
+  vec3 redInk = mix(vec3(0.95, 0.09, 0.09), vec3(1.0, 0.80, 0.74), high);
+  vec3 iceFill = mix(vec3(0.06, 0.24, 0.40), vec3(0.42, 0.74, 0.92), smoothstep(0.3, 0.8, t)) * (0.5 + 0.9 * sun);
+  vec3 iceInk = mix(vec3(0.60, 0.88, 1.0), vec3(1.0), high);
+  fill = mix(mix(fill, redFill, m.r), iceFill, m.g);
+  ink = mix(mix(ink, redInk, m.r), iceInk, m.g);
+  float picked = max(m.r, m.g);
+  float line = max(wire, mesh * 0.38) * mix(0.42, 1.0, max(high, picked * 0.7));
+  fill += vec3(0.30, 0.72, 1.0) * pow(t, 2.6) * 1.7 * uFar;
+  float solid = mix(0.93, 0.22, water);
+  vec3 c = mix(fill, ink * (1.0 + uPulse * picked), line);
+  c = mix(c, vec3(0.13, 0.40, 0.70), water * wire * 0.55);
+  // Drowned ground keeps only its wires.
+  vec3 sunk = mix(vec3(0.010, 0.075, 0.19), vec3(0.09, 0.33, 0.62), max(wire, mesh * 0.3) * 0.55);
+  c = mix(c, sunk, below * (1.0 - water));
+  solid = mix(solid, 0.62, below * (1.0 - water));
+  c += coast * vec3(0.30, 0.62, 0.90) * (1.0 - below * 0.6);
+  vec3 rim = mix(mix(vec3(0.45, 0.80, 1.0), vec3(1.0, 0.16, 0.12), m.r), vec3(1.0), m.g);
+  c = mix(c, rim * (1.0 + uPulse), shore * mix(mix(0.75, 0.3, uMaskOn), 1.0, picked));
+  float haze = pow(graze, 6.0);
+  c = mix(c, vec3(0.10, 0.45, 0.80), haze * 0.7 * (1.0 - uFar));
+  c += vec3(0.25, 0.62, 0.95) * pow(graze, 5.0) * uFar;
+  solid = max(max(solid, max(coast, shore)), haze * uFar);
+  return vec4(c * solid, solid);
 }
 void main() {
   vec2 px = max(fwidth(vPos), vec2(1e-7));
@@ -138,12 +180,15 @@ void main() {
   vec3 glass = mix(base * 0.30, ocean, water) + vec3(0.20, 0.022, 0.014) * exp(-depth / 16.0) * (1.0 - water);
   c = mix(c, glass, below);
   float shore = seaOn * (1.0 - smoothstep(0.4, 1.7, abs(v - uSea) / width));
+  float graze = 1.0 - clamp(-dot(normalize(vEye), normalize(vUp)), 0.0, 1.0);
+  if (uBlueprint > 0.5) {
+    colour = blueprint(t, v, water, below, coast, shore * (1.0 - smoothstep(30.0, 90.0, width)), sun, graze, m);
+    return;
+  }
   vec3 shoreColour = mix(RED, ICE, m.g);
   c = mix(c, shoreColour * (1.0 + uPulse), shore * mix(1.0 - 0.72 * uMaskOn, 1.0, max(m.r, m.g)) * (1.0 - smoothstep(30.0, 90.0, width)));
 
   // Air: the ground fades towards the horizon.
-  vec3 ray = normalize(vEye);
-  float graze = 1.0 - clamp(-dot(ray, normalize(vUp)), 0.0, 1.0);
   c = mix(c, vec3(0.05, 0.056, 0.07), pow(graze, 7.0) * 0.85 * (1.0 - uFar));
   c += vec3(0.20, 0.26, 0.36) * pow(graze, 5.0) * uFar;
   colour = vec4(c, 1.0);
@@ -166,9 +211,21 @@ void main() {
 }`;
 const FINISH = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform sampler2D uImage, uGlow, uWide; uniform float uSeed; out vec4 colour;
+in vec2 vUv; uniform sampler2D uImage, uGlow, uWide; uniform float uSeed, uBlueprint, uAspect; out vec4 colour;
 void main() {
-  vec3 c = texture(uImage, vUv).rgb + texture(uGlow, vUv).rgb * 0.55 + texture(uWide, vUv).rgb * 0.75;
+  vec4 image = texture(uImage, vUv);
+  if (uBlueprint > 0.5) {
+    vec2 q = (vUv - vec2(0.58, 0.52)) * vec2(uAspect, 1.0);
+    vec3 paper = mix(vec3(0.050, 0.41, 0.76), vec3(0.008, 0.075, 0.215), smoothstep(0.0, 1.05, length(q)));
+    vec2 cell = abs(fract(gl_FragCoord.xy / 36.0) - 0.5) * 36.0;
+    paper += vec3(0.05, 0.10, 0.13) * step(17.5, max(cell.x, cell.y)) * 0.55;
+    vec3 b = image.rgb + paper * (1.0 - image.a) + texture(uGlow, vUv).rgb * 0.5 + texture(uWide, vUv).rgb * 0.45;
+    b *= 1.0 - 0.45 * smoothstep(0.4, 0.95, distance(vUv, vec2(0.5)));
+    float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    colour = vec4(b + noise / 110.0, 1.0);
+    return;
+  }
+  vec3 c = image.rgb + texture(uGlow, vUv).rgb * 0.55 + texture(uWide, vUv).rgb * 0.75;
   c *= 1.0 - 0.35 * smoothstep(0.35, 0.95, distance(vUv, vec2(0.5)));
   float grain = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
   colour = vec4(c + grain / 90.0, 1.0);
@@ -239,6 +296,7 @@ export class Terrain {
     this.gl = gl;
     this.canvas = canvas;
     this.tree = atlas.tree;
+    this.tree.world = atlas.world;
     this.regions = regions;
     this.ground = program(gl, VERTEX, FRAGMENT);
     this.blur = program(gl, FULL, BLUR);
@@ -247,6 +305,7 @@ export class Terrain {
     this.world = this.byteTexture(this.fit(atlas.world), gl.R8, gl.RED, true);
     this.mask = null;
     this.maskOn = 0;
+    this.blueprint = false;
     this.empty = gl.createVertexArray();
     this.makeGrid();
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -384,6 +443,36 @@ export class Terrain {
     return [0.5 + dot(view.rows[0], p) / w / 2, 0.5 - dot(view.rows[1], p) / w / 2];
   }
 
+  /**
+   * Density at which the last frame drew the ground here. Distant patches
+   * average many cells, so a sharp summit is drawn lower than it really is.
+   */
+  drawnDensity(lat, lon) {
+    const { tree, regions } = this;
+    const q = this.last?.find((q) => {
+      const x = (lon + 180) / q.deg - q.cx;
+      const y = (90 - lat) / q.deg - q.cy;
+      return x >= 0 && x < 1 && y >= 0 && y < 1;
+    });
+    if (!q) return 1;
+    const step = (q.deg / GRID) * tree.cellsPerDegree;
+    const [x, y] = regions.cellOf(lat, lon);
+    const [cx, cy] = [Math.floor(x / regions.size), Math.floor(y / regions.size)];
+    const region = q.depth > 0 && regions.loaded.get(`${cy}-${cx}`);
+    let [image, px, py, wide] = [tree.world, Math.floor(x / tree.worldFactor), Math.floor(y / tree.worldFactor), step / tree.worldFactor];
+    if (region?.texture) [image, px, py, wide] = [region, x - cx * regions.size + 1, y - cy * regions.size + 1, step];
+    const reach = Math.min(12, Math.round(wide * 0.6));
+    let sum = 0;
+    let n = 0;
+    for (let j = Math.max(0, py - reach); j <= Math.min(image.height - 1, py + reach); j++) {
+      for (let i = Math.max(0, px - reach); i <= Math.min(image.width - 1, px + reach); i++) {
+        sum += image.data[j * image.width + i];
+        n++;
+      }
+    }
+    return Math.exp((Math.max(sum / Math.max(n, 1) - 2, 0) / 253) * this.logMax);
+  }
+
   patches(view, camera) {
     const { eye, radius, rows } = view;
     const out = [];
@@ -424,7 +513,8 @@ export class Terrain {
     let busy = false;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fb);
     gl.viewport(0, 0, this.width, this.height);
-    gl.clearColor(0.008, 0.009, 0.012, 1);
+    if (this.blueprint) gl.clearColor(0, 0, 0, 0);
+    else gl.clearColor(0.008, 0.009, 0.012, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(p);
@@ -437,6 +527,11 @@ export class Terrain {
     gl.uniform1f(at.uRelief, relief);
     gl.uniform1f(at.uSea, sea > 1.5 ? toByte(sea, tree.maxDensity) : 0);
     gl.uniform1f(at.uPulse, pulse);
+    gl.uniform1f(at.uBlueprint, this.blueprint ? 1 : 0);
+    // Wires every power of two of a degree; the finest fades in as you come closer.
+    const octave = Math.log2(Math.max(camera.distance * 1.1, 1 / 64));
+    const gap = 2 ** Math.floor(octave);
+    const finest = 1 - (octave - Math.floor(octave));
     gl.uniform1f(at.uFar, Math.min(1, Math.max(0, (camera.distance - 0.5) / 1.1)));
     gl.uniform1f(at.uMaskOn, this.mask ? this.maskOn : 0);
     gl.activeTexture(gl.TEXTURE0);
@@ -451,6 +546,7 @@ export class Terrain {
     const n = this.regions.size;
     const patches = this.patches(view, camera);
     this.drawn = patches.length;
+    this.last = patches;
     for (const q of patches) {
       const west = -180 + q.cx * q.deg;
       const north = 90 - q.cy * q.deg;
@@ -487,6 +583,7 @@ export class Terrain {
       gl.uniform4f(at.uTrig, Math.sin(q.lat), Math.cos(q.lat), Math.sin(q.lon), Math.cos(q.lon));
       gl.uniform3f(at.uCentre, ...q.centre);
       gl.uniform2f(at.uSpan, q.half * 2, q.half * 2);
+      gl.uniform4f(at.uWire, ((west + 180) / gap) % 2, ((90 - north) / gap) % 2, q.deg / gap, finest);
       gl.uniform1f(at.uSkirt, q.half * 0.06 + relief * 6);
       if (this.mask) {
         const [x0, y0, x1, y1] = this.mask.box;
@@ -532,6 +629,8 @@ export class Terrain {
       gl.uniform1i(this.finish.at[name], i);
     });
     gl.uniform1f(this.finish.at.uSeed, 0);
+    gl.uniform1f(this.finish.at.uBlueprint, this.blueprint ? 1 : 0);
+    gl.uniform1f(this.finish.at.uAspect, this.width / this.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }
